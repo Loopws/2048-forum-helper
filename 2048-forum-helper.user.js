@@ -1,18 +1,36 @@
 // ==UserScript==
-// @name         2048 核基地效率与资产助手
-// @name:en      2048 Forum Helper (Assets, Magnet & Ad-Clean)
+// @name         🚀 2048核基地超级助手（hjd2048）｜自动签到·自动评论·清爽去广告·磁力提取·防误扣
+// @name:en      🚀 2048 Forum Super Helper (hjd2048) | Auto Check-in, AdBlock, Magnet & Pay Guard
 // @namespace    https://github.com/Loopws/2048-forum-helper
-// @version      1.0.0
-// @description  2048 核基地（人人为我论坛）轻量效率增强：顶栏实时资产与侠客升级进度、每日签到状态提醒与心情预选、特征全码/rmdown 一键复制磁力链、付费帖/附件余额核对与防误扣确认、清爽去广告、防失联回家导航。明文开源、支持多镜像域名。
-// @description:en Lightweight helper for 2048 Forum: topbar credit & level progress, daily check-in reminder, one-click magnet copy from InfoHash/rmdown, paid attachment confirmation, clean ad-filter, and anti-lost portal.
+// @version      1.1.0
+// @description  ✨ 专为 2048核基地（hjd2048 / 人人为我论坛）打造的轻量全能脚本，兼容主站与各类随机镜像域名：①⚡自动签到助手（未签提醒+自动选心情一键唤起滑块）②🧹强力去广告（屏蔽博彩横幅与推广格）③🧲特征全码/rmdown 一键复制磁力链 ④🛡付费帖/附件余额核对与防误扣确认 ⑤📊实时威望/金币/侠客升级进度 ⑥💬自动评论助手（开发中）⑦🏠永久防失联导航。
+// @description:en ✨ All-in-one lightweight helper for 2048 Forum (hjd2048): auto check-in helper (pre-select mood & open captcha), strong ad-cleaner, one-click magnet copy, paid attachment guard, level progress, auto-comment (coming soon), and anti-lost portal.
 // @author       Loopws
 // @license      MIT
+// @match        *://*.hjd2048.com/*
+// @match        *://*.2048.cc/*
+// @match        *://*.hjd2048a.com/*
+// @match        *://*.hjd2048b.com/*
+// @match        *://*.hjd2048c.com/*
+// @match        *://*.2048.info/*
+// @match        *://*.jiuose.com/*
 // @match        *://*/2048/*
+// @match        *://*/*read.php*
+// @match        *://*/*thread.php*
+// @match        *://*/*hack.php*
+// @match        *://*/*search.php*
+// @match        *://*/*userpay.php*
+// @match        *://*/*u.php*
+// @match        *://*/*profile.php*
+// @match        *://*/*index.php*
+// @match        *://*/
+// @match        *://*/?*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
 // @grant        GM_addStyle
+// @grant        unsafeWindow
 // @run-at       document-end
 // @homepageURL  https://github.com/Loopws/2048-forum-helper
 // @supportURL   https://github.com/Loopws/2048-forum-helper/issues
@@ -21,10 +39,12 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.0.0';
+  const SCRIPT_VERSION = '1.1.0';
+  const PAGE_WINDOW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+
   const STORAGE_KEYS = {
     SETTINGS: 'hjd_helper_settings_v1',
-    SIGNIN_CACHE: 'hjd_helper_signin_v1',
+    SIGNIN_CACHE: 'hjd_helper_signin_v2',
     RICE_CACHE: 'hjd_helper_rice_v1',
     LAST_HOST: 'hjd_helper_last_host_v1',
   };
@@ -34,10 +54,11 @@
     magnetBar: true,
     payGuard: true,
     signinRemind: true,
+    autoOpenCaptcha: true,
     topbarBadge: true,
   };
 
-  // 官方实测等级阈值（综合积分 = 威望 * 1）
+  // 官方等级阈值（综合积分 = 威望 * 1）
   const LEVEL_TIERS = [
     { name: '正式会员', min: 0 },
     { name: '侠客', min: 100 },
@@ -49,7 +70,7 @@
     { name: '天使', min: 50000 },
   ];
 
-  // 外部帮助与导航链接（统一挂 UTM 便于统计）
+  // 外部帮助与导航链接（统一挂 UTM）
   const BASE_SITE = 'https://2048hao.com';
   function buildHelpUrl(path, contentTag) {
     const url = new URL(path, BASE_SITE);
@@ -72,27 +93,56 @@
   };
 
   // ============================================================
-  // 1. 站点指纹检测（兼容所有镜像域名，零误伤非 2048 站点）
+  // 1. 站点指纹检测与动态路径解析（支持主站与任意根目录/子目录镜像站）
   // ============================================================
   function is2048ForumPage() {
-    if (!/^\/2048(\/|$)/i.test(location.pathname)) {
-      return false;
-    }
-    const hasTitle = /人人为我论坛|2048/i.test(document.title || '');
-    const hasTopbar = !!document.querySelector('.header_up_sign, #header, #user-wrap');
-    const hasForumAnchor = !!document.querySelector(
-      'a[href*="hack.php?H_name=qiandao"], a[href*="userpay.php"], a[href*="thread.php?fid="], a[href*="read.php?tid="]'
+    const title = document.title || '';
+    const hasTitle = /人人为我论坛|2048核基地|hjd2048/i.test(title);
+    const hasHeader = !!document.querySelector('.header_up_sign, #header, #user-wrap');
+    const hasQiandaoOrPay = !!document.querySelector(
+      'a[href*="hack.php?H_name=qiandao"], a[href*="userpay.php"], a[href*="hack.php?H_name=vipcardcenter"]'
     );
-    return (hasTitle && hasTopbar) || (hasTopbar && hasForumAnchor);
+    const hasPhpwindVars =
+      typeof PAGE_WINDOW.winduid !== 'undefined' ||
+      typeof PAGE_WINDOW.verifyhash !== 'undefined' ||
+      !!document.querySelector('#pw_box, #menu_userinfomore');
+
+    if (hasTitle && (hasHeader || hasPhpwindVars)) return true;
+    if (hasHeader && hasQiandaoOrPay && hasPhpwindVars) return true;
+    return false;
   }
 
   if (!is2048ForumPage()) {
     return;
   }
 
-  // 记录最近可用镜像域
+  // 动态解析当前镜像站的论坛根路径（兼容 /2048/ 子目录与根目录镜像站）
+  function getForumBaseUrl() {
+    const probeLink = document.querySelector(
+      'a[href*="hack.php?H_name=qiandao"], a[href*="thread.php?fid="], a[href*="u.php?action=show"], a[href*="index.php"]'
+    );
+    if (probeLink) {
+      try {
+        const abs = new URL(probeLink.getAttribute('href'), location.href);
+        const dirPath = abs.pathname.replace(/[^/]*$/, '');
+        return abs.origin + dirPath;
+      } catch (_) {}
+    }
+    const subMatch = location.pathname.match(/^(\/2048\/)/i);
+    if (subMatch) {
+      return location.origin + subMatch[1];
+    }
+    return location.origin + location.pathname.replace(/[^/]*$/, '');
+  }
+
+  const FORUM_BASE = getForumBaseUrl();
+
+  function forumUrl(relativePath) {
+    return new URL(relativePath, FORUM_BASE).toString();
+  }
+
   try {
-    GM_setValue(STORAGE_KEYS.LAST_HOST, location.origin + '/2048/');
+    GM_setValue(STORAGE_KEYS.LAST_HOST, FORUM_BASE);
   } catch (_) {}
 
   // ============================================================
@@ -156,7 +206,7 @@
     return ok;
   }
 
-  function showToast(msg, type = 'info') {
+  function showToast(msg, type = 'info', duration = 2600) {
     let container = document.getElementById('hjd-helper-toast-wrap');
     if (!container) {
       container = document.createElement('div');
@@ -170,7 +220,7 @@
     setTimeout(() => {
       item.classList.add('hjd-helper-toast-hide');
       setTimeout(() => item.remove(), 260);
-    }, 2400);
+    }, duration);
   }
 
   function escapeHtml(str) {
@@ -182,10 +232,9 @@
   }
 
   // ============================================================
-  // 3. 样式注入（独立命名空间，不污染原站样式）
+  // 3. 样式注入（独立命名空间）
   // ============================================================
   GM_addStyle(`
-    /* 顶栏轻胶囊 */
     .hjd-helper-pill-group {
       display: inline-flex;
       align-items: center;
@@ -240,12 +289,11 @@
       .hjd-helper-hide-sm { display: none !important; }
     }
 
-    /* 下拉面板 */
     .hjd-helper-panel {
       position: fixed;
       top: 38px;
       right: 16px;
-      width: 310px;
+      width: 320px;
       max-width: calc(100vw - 24px);
       background: #ffffff;
       border: 1px solid #c5dcf0;
@@ -330,6 +378,25 @@
       background: linear-gradient(90deg, #1b72af, #399ce2);
       border-radius: 999px;
     }
+    .hjd-helper-qd-row {
+      margin-top: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: #5a7084;
+      gap: 6px;
+    }
+    .hjd-helper-mini-link {
+      color: #15598a !important;
+      text-decoration: underline !important;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
     .hjd-helper-switches {
       display: flex;
       flex-direction: column;
@@ -348,6 +415,16 @@
       accent-color: #1b72af;
       cursor: pointer;
     }
+    .hjd-helper-beta-tag {
+      display: inline-block;
+      padding: 0 5px;
+      font-size: 10px;
+      border-radius: 4px;
+      background: #eef4fa;
+      color: #506c85;
+      border: 1px solid #d0e1f0;
+      margin-left: 4px;
+    }
     .hjd-helper-panel-links {
       display: flex;
       flex-wrap: wrap;
@@ -364,12 +441,12 @@
       color: #15598a !important;
       font-size: 11.5px;
       text-decoration: none !important;
+      cursor: pointer;
     }
     .hjd-helper-link-chip:hover {
       background: #e1effa;
     }
 
-    /* 磁力/资源工具条 */
     .hjd-helper-magnet-bar {
       margin: 10px 0 14px;
       padding: 10px 12px;
@@ -435,7 +512,6 @@
       background: #eef6fc;
     }
 
-    /* 余额核对 & 温和提示条 */
     .hjd-helper-balance-note {
       margin-top: 8px;
       padding: 7px 10px;
@@ -463,7 +539,6 @@
       font-weight: 600;
     }
 
-    /* 付费附件防误扣确认弹层 */
     .hjd-helper-modal-mask {
       position: fixed;
       inset: 0;
@@ -475,7 +550,7 @@
       padding: 16px;
     }
     .hjd-helper-modal {
-      width: 390px;
+      width: 400px;
       max-width: 100%;
       background: #ffffff;
       border-radius: 10px;
@@ -498,10 +573,9 @@
       flex-wrap: wrap;
     }
 
-    /* 签到页高亮提示 */
     .hjd-helper-qd-tip {
       margin: 8px auto 10px;
-      padding: 8px 12px;
+      padding: 9px 12px;
       max-width: 560px;
       background: #eef7fe;
       border: 1px solid #b5d6f0;
@@ -509,18 +583,18 @@
       font-size: 12.5px;
       color: #154e78;
       text-align: left;
+      line-height: 1.55;
     }
     .hjd-helper-qd-highlight {
       box-shadow: 0 0 0 3px rgba(27, 114, 175, 0.35) !important;
       font-weight: 700 !important;
     }
 
-    /* Toast */
     #hjd-helper-toast-wrap {
       position: fixed;
       bottom: 22px;
       right: 22px;
-      z-index: 100001;
+      z-index: 100002;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -529,17 +603,17 @@
     .hjd-helper-toast {
       background: #17344d;
       color: #ffffff;
-      padding: 8px 14px;
+      padding: 9px 14px;
       border-radius: 6px;
       font-size: 12.5px;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
       transition: opacity 0.25s ease, transform 0.25s ease;
+      max-width: 360px;
     }
     .hjd-helper-toast-ok { background: #19743b; }
     .hjd-helper-toast-warn { background: #b55400; }
     .hjd-helper-toast-hide { opacity: 0; transform: translateY(6px); }
 
-    /* 清爽去广告（可无损切换） */
     html.hjd-helper-adclean .recs-wrapper,
     html.hjd-helper-adclean .hjd-helper-ad-hidden {
       display: none !important;
@@ -551,17 +625,16 @@
   // ============================================================
   function readInlineUserState() {
     const quitLink = document.querySelector('a[href*="login.php?action=quit"]');
-    const isLoggedIn = !!quitLink || (typeof window.winduid === 'string' && /^\d+$/.test(window.winduid) && window.winduid !== '0');
-    const uid =
-      (typeof window.winduid === 'string' && /^\d+$/.test(window.winduid) && window.winduid) ||
+    const rawUid =
+      (typeof PAGE_WINDOW.winduid === 'string' && /^\d+$/.test(PAGE_WINDOW.winduid) && PAGE_WINDOW.winduid) ||
       (document.body.innerHTML.match(/var\s+winduid\s*=\s*'(\d+)'/) || [])[1] ||
       '';
+    const isLoggedIn = !!quitLink || (rawUid !== '' && rawUid !== '0');
     const usernameEl = document.querySelector('#td_userinfomore');
     let username =
-      (typeof window.windid === 'string' && window.windid) ||
+      (typeof PAGE_WINDOW.windid === 'string' && PAGE_WINDOW.windid) ||
       (document.body.innerHTML.match(/var\s+windid\s*=\s*'([^']+)'/) || [])[1] ||
       (usernameEl ? usernameEl.textContent.trim() : '');
-    // 兼容顶栏重复输出用户名
     if (username && username.length % 2 === 0) {
       const half = username.slice(0, username.length / 2);
       if (half + half === username) username = half;
@@ -582,7 +655,7 @@
 
     return {
       isLoggedIn,
-      uid,
+      uid: rawUid,
       username,
       level: infoMap['等级'] || (fallbackText.match(/等级[:：]\s*([^\s:：]+)/) || [])[1] || '',
       posts: pickNum('帖子', /帖子[:：]\s*(\d+)/),
@@ -612,7 +685,7 @@
       if (cached) return cached.rice;
     }
     try {
-      const resp = await fetch('/2048/userpay.php', { credentials: 'include' });
+      const resp = await fetch(forumUrl('userpay.php'), { credentials: 'include' });
       if (!resp.ok) return null;
       const html = await resp.text();
       const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -649,73 +722,137 @@
   }
 
   // ============================================================
-  // 5. 每日签到状态探测（按日缓存 + 签到页自动预选心情）
+  // 5. 每日签到状态探测 + 一键预选心情拉起滑块弹窗（滑块由用户手动完成）
   // ============================================================
   function getSigninCache(uid) {
     if (!uid) return null;
     try {
       const cache = GM_getValue(STORAGE_KEYS.SIGNIN_CACHE, null);
-      if (cache && cache.uid === uid && cache.date === getTodayKey()) {
+      if (cache && cache.uid === uid && cache.date === getTodayKey() && (cache.status === 'signed' || cache.status === 'unsigned')) {
         return cache;
       }
     } catch (_) {}
     return null;
   }
 
-  function parseSigninHtml(html) {
-    const clean = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
-    const text = clean.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-    // 签到服务台区域在排行榜之前，避免误匹配排行榜中的 "今天已签到"
-    const panelSlice = text.split('签到月天数排行榜')[0] || text;
-    const isUnsigned = /今天未签到/.test(panelSlice);
-    const isSigned = !isUnsigned && (/今天已签到|已经签到|签到成功/.test(panelSlice));
-    const totalDays = (panelSlice.match(/累计已签到\s*[:：]?\s*(\d+)\s*天/) || [])[1] || '';
-    const lastTime = (panelSlice.match(/上次签到(?:时间)?\s*[:：]?\s*(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)/) || [])[1] || '';
-    return {
-      status: isSigned ? 'signed' : isUnsigned ? 'unsigned' : 'unknown',
-      totalDays,
-      lastTime,
-    };
-  }
-
-  async function checkSigninStatus(uid, force = false) {
-    if (!uid) return { status: 'unknown' };
-    const cached = getSigninCache(uid);
-    if (!force && cached) {
-      // 如果今天已签，当天不再重复请求；如果未签，每 5 分钟允许刷新一次
-      if (cached.status === 'signed' || Date.now() - cached.ts < 5 * 60 * 1000) {
-        return cached;
-      }
+  function saveSigninCache(uid, parsed) {
+    if (!uid || (parsed.status !== 'signed' && parsed.status !== 'unsigned')) {
+      return;
     }
     try {
-      const resp = await fetch('/2048/hack.php?H_name=qiandao', { credentials: 'include' });
-      if (!resp.ok) return { status: 'unknown' };
-      const html = await resp.text();
-      const parsed = parseSigninHtml(html);
-      const record = { uid, date: getTodayKey(), ts: Date.now(), ...parsed };
-      GM_setValue(STORAGE_KEYS.SIGNIN_CACHE, record);
-      return record;
-    } catch (_) {
-      return { status: 'unknown' };
-    }
-  }
-
-  function enhanceQiandaoPage(userState) {
-    if (!/H_name=qiandao/i.test(location.search)) return;
-
-    const parsed = parseSigninHtml(document.body.innerHTML);
-    if (userState.uid && parsed.status !== 'unknown') {
       GM_setValue(STORAGE_KEYS.SIGNIN_CACHE, {
-        uid: userState.uid,
+        uid,
         date: getTodayKey(),
         ts: Date.now(),
         ...parsed,
       });
+    } catch (_) {}
+  }
+
+  function parseSigninHtml(html) {
+    try {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const panelTd = [...doc.querySelectorAll('td.tac, td')].find((td) =>
+        /累计已签到|上次签到|今天未签到|今天已签到/.test(td.textContent || '') &&
+        !/签到月天数排行榜/.test(td.textContent || '')
+      );
+      const panelText = (panelTd ? panelTd.textContent : (doc.body?.textContent || '').split('签到月天数排行榜')[0] || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const totalDays = (panelText.match(/累计已签到\s*[:：]?\s*(\d+)\s*天/) || [])[1] || '';
+      const lastTime = (panelText.match(/上次签到(?:时间)?\s*[:：]?\s*(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)/) || [])[1] || '';
+
+      if (/今天未签到|今日未签到|您今天还没有签到/.test(panelText)) {
+        return { status: 'unsigned', totalDays, lastTime };
+      }
+      if (/今天已签到|今日已签到|已经签到|签到成功|恭喜您签到/.test(panelText)) {
+        return { status: 'signed', totalDays, lastTime };
+      }
+      // 兜底：若存在签到心情单选表单且无已签文案，视为今日未签到
+      if (doc.querySelector('form[name="form2"] input[name="qdxq"], form[name="form_mobile"] input[name="qdxq"]')) {
+        return { status: 'unsigned', totalDays, lastTime };
+      }
+    } catch (_) {}
+    return { status: 'unknown', totalDays: '', lastTime: '' };
+  }
+
+  async function checkSigninStatus(uid, force = false) {
+    if (!uid) return { status: 'unknown', totalDays: '', lastTime: '' };
+
+    // 如果当前就在签到页，直接解析当前页面 DOM，零额外请求
+    if (/H_name=qiandao/i.test(location.search)) {
+      const parsed = parseSigninHtml(document.documentElement.outerHTML);
+      if (parsed.status !== 'unknown') {
+        saveSigninCache(uid, parsed);
+        return { uid, date: getTodayKey(), ts: Date.now(), ...parsed };
+      }
+    }
+
+    const cached = getSigninCache(uid);
+    if (!force && cached) {
+      if (cached.status === 'signed' || Date.now() - cached.ts < 5 * 60 * 1000) {
+        return cached;
+      }
+    }
+
+    try {
+      const resp = await fetch(forumUrl('hack.php?H_name=qiandao'), { credentials: 'include' });
+      if (!resp.ok) return { status: 'unknown', totalDays: '', lastTime: '' };
+      const html = await resp.text();
+      const parsed = parseSigninHtml(html);
+      saveSigninCache(uid, parsed);
+      return { uid, date: getTodayKey(), ts: Date.now(), ...parsed };
+    } catch (_) {
+      return { status: 'unknown', totalDays: '', lastTime: '' };
+    }
+  }
+
+  function pickVisibleCheckinButton() {
+    const pcBtn = document.querySelector('#submit_bbb');
+    const mobBtn = document.querySelector('#submit_aaa');
+    const isVisible = (el) => !!el && !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    if (isVisible(pcBtn)) return { btn: pcBtn, form: pcBtn.closest('form'), mode: 'pc' };
+    if (isVisible(mobBtn)) return { btn: mobBtn, form: mobBtn.closest('form'), mode: 'mobile' };
+    if (pcBtn) return { btn: pcBtn, form: pcBtn.closest('form'), mode: 'pc' };
+    if (mobBtn) return { btn: mobBtn, form: mobBtn.closest('form'), mode: 'mobile' };
+    return null;
+  }
+
+  function triggerCheckinCaptchaPopup(target) {
+    if (!target || !target.btn) return;
+    let attempts = 0;
+    const maxAttempts = 25; // 最多等 5 秒待腾讯滑块脚本加载就绪
+    const timer = setInterval(() => {
+      attempts += 1;
+      const ready = typeof PAGE_WINDOW.TencentCaptcha === 'function' || typeof PAGE_WINDOW.qdCaptchaStart === 'function';
+      if (ready || attempts >= maxAttempts) {
+        clearInterval(timer);
+        if (!ready) {
+          showToast('滑块组件加载较慢，请手动点击「开始签到」按钮', 'warn', 3500);
+          return;
+        }
+        try {
+          target.btn.click();
+          showToast('✅ 已自动选好心情并打开滑块，手动滑动一下即可完成签到！', 'ok', 4200);
+        } catch (_) {
+          showToast('已选好心情，请手动点击「开始签到」完成滑块验证', 'info', 3500);
+        }
+      }
+    }, 200);
+  }
+
+  function enhanceQiandaoPage(userState, settings) {
+    if (!/H_name=qiandao/i.test(location.search)) return;
+
+    const parsed = parseSigninHtml(document.documentElement.outerHTML);
+    if (userState.uid && parsed.status !== 'unknown') {
+      saveSigninCache(userState.uid, parsed);
     }
 
     if (parsed.status !== 'unsigned') return;
 
-    // 自动预选一个默认心情（kx），绝不触碰或绕过滑块验证码
+    // 自动预选默认心情「开心」(kx)
     const forms = [
       document.querySelector('form[name="form2"]'),
       document.querySelector('form[name="form_mobile"]'),
@@ -738,15 +875,84 @@
           const tip = document.createElement('div');
           tip.className = 'hjd-helper-qd-tip';
           tip.innerHTML =
-            '<strong>助手提示：</strong>已为你默认勾选「开心」心情。请点击上方「开始签到」并<strong>手动完成滑块验证</strong>即可（当日签到前需先在「聚友客栈」正常回复一次）。';
+            '<strong>⚡ 自动签到助手：</strong>已为你自动勾选「开心」心情并准备就绪，只需<strong>手动滑动一下滑块</strong>即可完成签到！（签到前需先在 <a href="' +
+            escapeHtml(forumUrl('thread.php?fid=57')) +
+            '" style="color:#15598a;text-decoration:underline;font-weight:600;">聚友客栈</a> 正常回复 1 帖）';
           btn.parentElement?.appendChild(tip);
         }
+      }
+    }
+
+    // 来自顶栏「去签到/今日未签」的意图（#hjd-auto-checkin）或开启自动拉起时，自动点击签到按钮弹出官方滑块窗口
+    const wantAutoPopup = location.hash === '#hjd-auto-checkin' || settings.autoOpenCaptcha;
+    const guardKey = `hjd_qd_popup_${getTodayKey()}_${userState.uid || 'guest'}`;
+    const alreadyTriggered = location.hash !== '#hjd-auto-checkin' && sessionStorage.getItem(guardKey) === '1';
+
+    if (wantAutoPopup && !alreadyTriggered) {
+      sessionStorage.setItem(guardKey, '1');
+      if (location.hash === '#hjd-auto-checkin') {
+        try {
+          history.replaceState(null, '', location.pathname + location.search);
+        } catch (_) {}
+      }
+      const target = pickVisibleCheckinButton();
+      if (target) {
+        triggerCheckinCaptchaPopup(target);
       }
     }
   }
 
   // ============================================================
-  // 6. 清爽去广告（精准隐藏 AD_MANA 广告位，可无损还原）
+  // 6. 自动评论助手（功能预告占位，暂未开发）
+  // ============================================================
+  function showAutoCommentComingSoonModal() {
+    document.querySelector('.hjd-helper-modal-mask')?.remove();
+    const mask = document.createElement('div');
+    mask.className = 'hjd-helper-modal-mask';
+
+    const modal = document.createElement('div');
+    modal.className = 'hjd-helper-modal';
+    modal.innerHTML = `
+      <h4>💬 自动评论助手（功能暂未开发）</h4>
+      <p style="margin:0 0 8px;">自动评论 / 自动回复功能当前<strong>暂未开放</strong>，正在评估与适配论坛防灌水风控规则，避免误触禁言风险，敬请期待后续版本更新。</p>
+      <p style="margin:0;font-size:12px;color:#526a80;">💡 提示：每日签到前只需前往「聚友客栈」认真手动回复 1 帖即可满足签到条件。</p>
+      <div class="hjd-helper-modal-actions">
+        <a class="hjd-helper-btn hjd-helper-btn-ghost" href="${escapeHtml(forumUrl('thread.php?fid=57'))}">去聚友客栈回帖</a>
+        <button type="button" class="hjd-helper-btn" data-act="close">我知道了</button>
+      </div>
+    `;
+
+    mask.appendChild(modal);
+    mask.addEventListener('click', (e) => {
+      if (e.target === mask || e.target.closest('[data-act="close"]')) {
+        mask.remove();
+      }
+    });
+    document.body.appendChild(mask);
+  }
+
+  function mountAutoCommentPlaceholderOnThread() {
+    if (!/read\.php/i.test(location.pathname)) return;
+    const replyForm = document.querySelector('form[name="FORM"]');
+    if (!replyForm || replyForm.querySelector('.hjd-helper-autocomment-btn')) return;
+
+    const submitBtn = replyForm.querySelector('input[type="submit"], button[type="submit"]');
+    if (!submitBtn || !submitBtn.parentElement) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'hjd-helper-btn hjd-helper-btn-ghost hjd-helper-autocomment-btn';
+    btn.style.marginLeft = '8px';
+    btn.textContent = '💬 自动评论（开发中）';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      showAutoCommentComingSoonModal();
+    });
+    submitBtn.insertAdjacentElement('afterend', btn);
+  }
+
+  // ============================================================
+  // 7. 清爽去广告（精准隐藏 AD_MANA 广告位，可无损还原）
   // ============================================================
   const AD_COMMENT_BLOCKLIST = [
     /^index_fid\d+_(td|th)$/i,
@@ -757,13 +963,11 @@
   ];
 
   function markAdNodesOnce() {
-    // 1) 包含 temp_ad_adcontrol 的导航广告容器（列表页 & 帖子页）
     document.querySelectorAll('a[name="temp_ad_adcontrol"]').forEach((a) => {
       const container = a.closest('.nav-container') || a.closest('.nav-item') || a;
       container.classList.add('hjd-helper-ad-hidden');
     });
 
-    // 2) 精准按 AD_MANA 注释标记首页纯广告区块（绝不触碰 header_top_links / index_easy_domain / footer_quick_links）
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT);
     const beginComments = [];
     let node;
@@ -785,7 +989,6 @@
         }
         cur = cur.nextSibling;
       }
-      // 首页若整行 <tr> 都是纯广告（不含任何真实版块链接 thread.php?fid=），顺手隐藏空行避免留白
       if (/^index_fid\d+_/i.test(item.name)) {
         const tr = item.node.parentElement?.closest('tr');
         if (tr && !tr.querySelector('a[href*="thread.php?fid="]')) {
@@ -794,7 +997,6 @@
       }
     }
 
-    // 3) 顶栏右侧纯第三方广告项（保留地址发布页与工具项）
     document.querySelectorAll('.new_topbar_right li a').forEach((a) => {
       const txt = (a.textContent || '').trim();
       const href = a.getAttribute('href') || '';
@@ -809,16 +1011,15 @@
   }
 
   // ============================================================
-  // 7. 帖子页：BT 特征全码 / rmdown 一键磁力链 & 网盘提取
+  // 8. 帖子页：BT 特征全码 / rmdown 一键磁力链 & 网盘提取
   // ============================================================
   function extractThreadResources() {
     const contentEl = document.querySelector('#read_tpc, .tpc_content');
     if (!contentEl) return { magnets: [], pans: [] };
 
     const rawText = contentEl.textContent || '';
-    const magnetMap = new Map(); // upperHash -> { magnet, source }
+    const magnetMap = new Map();
 
-    // 1) 已有磁力链
     for (const m of rawText.matchAll(/magnet:\?xt=urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})([^\s<>"']*)/gi)) {
       const hash = m[1].toUpperCase();
       if (!magnetMap.has(hash)) {
@@ -830,7 +1031,6 @@
       }
     }
 
-    // 2) rmdown 链接（实测 43 位 hash 前 3 位为站方前缀，后 40 位为标准 InfoHash）
     const addRmdownHash = (rawHash) => {
       if (!rawHash || rawHash.length < 40) return;
       const realHash = rawHash.slice(-40).toUpperCase();
@@ -850,7 +1050,6 @@
       addRmdownHash(m[1]);
     }
 
-    // 3) 特征全码 / 独立 40 位 Hex InfoHash（严格前后非 Hex 边界，防止截断 43 位 rmdown hash）
     const hashPatterns = [
       /(?:特征全码|特征码|特徵全碼|Hash|BTIH)[^a-fA-F0-9]{0,12}([a-fA-F0-9]{40})(?![a-fA-F0-9])/gi,
       /(?<![a-fA-F0-9=])([a-fA-F0-9]{40})(?![a-fA-F0-9])/gm,
@@ -858,7 +1057,6 @@
     for (const re of hashPatterns) {
       for (const m of rawText.matchAll(re)) {
         const hash = m[1].toUpperCase();
-        // 排除全 0 或纯数字误判
         if (/^0+$/.test(hash) || /^\d{40}$/.test(hash)) continue;
         if (!magnetMap.has(hash)) {
           magnetMap.set(hash, {
@@ -870,7 +1068,6 @@
       }
     }
 
-    // 4) 常见网盘链接与邻近提取码
     const panMap = new Map();
     const panRegex = /(pan\.baidu\.com|pan\.quark\.cn|115\.com|115cdn\.com|alipan\.com|aliyundrive\.com|mypikpak\.com|drive\.uc\.cn)/i;
     contentEl.querySelectorAll('a[href^="http"]').forEach((a) => {
@@ -980,7 +1177,7 @@
   }
 
   // ============================================================
-  // 8. 付费帖 / 付费附件余额核对 + 防误扣确认 + 搜索页威望进度
+  // 9. 付费帖 / 付费附件余额核对 + 防误扣确认 + 搜索页威望进度
   // ============================================================
   function parsePriceFromText(text) {
     const clean = (text || '').replace(/\s+/g, ' ');
@@ -1055,7 +1252,7 @@
       : '';
 
     modal.innerHTML = `
-      <h4>🛡 付费附件防误扣确认</h4>
+      <h4>付费附件防误扣确认</h4>
       <div>附件：<strong>${escapeHtml(filename)}</strong></div>
       <div>所需费用：<strong style="color:#c93b00;">${price.amount} ${escapeHtml(price.currency)}</strong>（论坛下载无二次弹窗，点击即扣费）</div>
       <div>${balanceLine}</div>
@@ -1081,7 +1278,6 @@
   async function enhancePaidAreas(userState, settings) {
     if (!/read\.php/i.test(location.pathname)) return;
 
-    // 检查页面是否涉及「米粒」消费，需要时补充拉取米粒余额
     const pageHasRicePrice =
       /米粒/.test(document.querySelector('#wmsjsell_new_hide')?.textContent || '') ||
       [...document.querySelectorAll('.attach-card, ignore_js_op[id^="att_"]')].some((el) =>
@@ -1091,7 +1287,6 @@
       userState.rice = await fetchRiceBalance(userState.uid);
     }
 
-    // 1) 正文出售购买墙 (#wmsjsell_new_hide .sell_content)
     const sellBox = document.querySelector('#wmsjsell_new_hide .sell_content');
     if (sellBox && !sellBox.querySelector('.hjd-helper-balance-note')) {
       const priceEl = sellBox.querySelector('.label-warning') || sellBox;
@@ -1108,7 +1303,6 @@
       }
     }
 
-    // 2) 付费附件（同时兼容新式 .attach-card 与旧式 ignore_js_op[id^="att_"]）
     const attachEls = [
       ...document.querySelectorAll('.attach-card[id^="att_"]'),
       ...document.querySelectorAll('ignore_js_op[id^="att_"]'),
@@ -1126,7 +1320,6 @@
       const attachTarget = el.querySelector('.attach-main') || el;
       attachTarget.appendChild(note);
 
-      // 拦截付费附件下载，增加防手滑二次确认
       const downloadLinks = el.querySelectorAll('a[href*="job.php?action=download"]');
       downloadLinks.forEach((link) => {
         link.addEventListener('click', (e) => {
@@ -1163,37 +1356,44 @@
   }
 
   // ============================================================
-  // 9. 顶栏轻胶囊 + 设置/资产面板 + 油猴菜单
+  // 10. 顶栏轻胶囊 + 设置/资产面板 + 油猴菜单
   // ============================================================
   function mountTopbarAndPanel(userState, settings, signinState) {
     const topbarLeft = document.querySelector('.new_topbar_left');
     if (!topbarLeft || !settings.topbarBadge) return;
     if (topbarLeft.querySelector('.hjd-helper-pill-group')) return;
 
+    const checkinAutoUrl = forumUrl('hack.php?H_name=qiandao') + '#hjd-auto-checkin';
+
     const group = document.createElement('span');
     group.className = 'hjd-helper-pill-group';
 
-    // 签到状态徽章
-    if (userState.isLoggedIn && settings.signinRemind) {
-      const qdPill = document.createElement('a');
-      qdPill.href = '/2048/hack.php?H_name=qiandao';
-      qdPill.id = 'hjd-helper-qd-pill';
+    let qdPill = null;
+    function updateQdPill() {
+      if (!qdPill) return;
+      qdPill.href = checkinAutoUrl;
       if (signinState.status === 'unsigned') {
         qdPill.className = 'hjd-helper-pill hjd-helper-pill-warn';
-        qdPill.innerHTML = '<span class="hjd-helper-dot"></span>今日未签';
-        qdPill.title = '点击前往每日签到（已自动帮你预选心情，手动划滑块即可）';
+        qdPill.innerHTML = '<span class="hjd-helper-dot"></span>⚡ 一键去签到';
+        qdPill.title = '点击自动预选心情并拉起滑块，滑动一下即可签到';
       } else if (signinState.status === 'signed') {
         qdPill.className = 'hjd-helper-pill hjd-helper-pill-ok hjd-helper-hide-sm';
         qdPill.textContent = '✓ 已签';
         qdPill.title = signinState.totalDays ? `累计已签到 ${signinState.totalDays} 天` : '今日已完成签到';
       } else {
         qdPill.className = 'hjd-helper-pill hjd-helper-hide-sm';
-        qdPill.textContent = '去签到';
+        qdPill.textContent = '⚡ 去签到';
+        qdPill.title = '点击前往签到页并自动预选心情拉起滑块';
       }
+    }
+
+    if (userState.isLoggedIn && settings.signinRemind) {
+      qdPill = document.createElement('a');
+      qdPill.id = 'hjd-helper-qd-pill';
+      updateQdPill();
       group.appendChild(qdPill);
     }
 
-    // 资产摘要（桌面端展示）
     if (userState.isLoggedIn && userState.gold != null) {
       const prog = getLevelProgress(userState.prestige);
       const assetPill = document.createElement('button');
@@ -1201,7 +1401,7 @@
       assetPill.className = 'hjd-helper-pill hjd-helper-hide-sm';
       const tierHint = prog.next ? `距${prog.next.name}差${prog.remain}` : prog.current.name;
       assetPill.textContent = `💰${userState.gold} · ⭐${userState.prestige ?? 0} (${tierHint})`;
-      assetPill.title = '点击展开 2048 效率助手面板';
+      assetPill.title = '点击展开 2048 超级助手面板';
       assetPill.addEventListener('click', (e) => {
         e.stopPropagation();
         togglePanel();
@@ -1209,7 +1409,6 @@
       group.appendChild(assetPill);
     }
 
-    // 永久回家防失联入口
     const homePill = document.createElement('a');
     homePill.className = 'hjd-helper-pill hjd-helper-hide-sm';
     homePill.href = LINKS.homePortal('topbar_home');
@@ -1219,7 +1418,6 @@
     homePill.title = '打开 2048 永久回家导航页（域名变更不失联）';
     group.appendChild(homePill);
 
-    // 助手按钮
     const gearPill = document.createElement('button');
     gearPill.type = 'button';
     gearPill.className = 'hjd-helper-pill';
@@ -1232,7 +1430,6 @@
 
     topbarLeft.appendChild(group);
 
-    // 面板本体
     const panel = document.createElement('div');
     panel.className = 'hjd-helper-panel';
     panel.id = 'hjd-helper-panel';
@@ -1243,19 +1440,27 @@
       panel.classList.remove('open');
     });
 
+    function getSigninSummaryHtml() {
+      if (signinState.status === 'signed') {
+        const extra = signinState.totalDays ? `（累计 ${escapeHtml(signinState.totalDays)} 天）` : '';
+        return `<span>签到状态：<strong style="color:#19743b;">今日已签到</strong>${extra}</span>` +
+          `<button type="button" class="hjd-helper-mini-link" data-act="refresh-qd">刷新</button>`;
+      }
+      if (signinState.status === 'unsigned') {
+        return `<span>签到状态：<strong style="color:#b55400;">今日未签到</strong></span>` +
+          `<a class="hjd-helper-mini-link" href="${escapeHtml(checkinAutoUrl)}">⚡ 一键去签到</a>`;
+      }
+      return `<span>签到状态：待检测</span>` +
+        `<button type="button" class="hjd-helper-mini-link" data-act="refresh-qd">重新检测</button>`;
+    }
+
     function renderPanelContent() {
       const prog = getLevelProgress(userState.prestige);
       const riceText = userState.rice != null ? String(userState.rice) : '点击查';
-      const qdSummary =
-        signinState.status === 'signed'
-          ? `今日已签${signinState.totalDays ? `（累计 ${signinState.totalDays} 天）` : ''}`
-          : signinState.status === 'unsigned'
-            ? '今日未签到（点顶栏去签到）'
-            : '状态未知';
 
       panel.innerHTML = `
         <div class="hjd-helper-panel-hd">
-          <span>2048 效率与资产助手 v${SCRIPT_VERSION}</span>
+          <span>🚀 2048 超级助手 v${SCRIPT_VERSION}</span>
           <button type="button" class="hjd-helper-close-btn" data-act="close" title="关闭">×</button>
         </div>
         ${
@@ -1283,27 +1488,31 @@
             <div class="hjd-helper-progress-bar">
               <div class="hjd-helper-progress-fill" style="width:${prog.percent}%"></div>
             </div>
-            <div style="margin-top:5px;font-size:11px;color:#5a7084;">签到状态：${escapeHtml(qdSummary)}</div>
+            <div class="hjd-helper-qd-row" id="hjd-helper-qd-row">${getSigninSummaryHtml()}</div>
           </div>
         `
             : `<div style="margin-bottom:10px;color:#5a7084;">当前未登录，登录后可自动展示资产与升级进度。</div>`
         }
         <div class="hjd-helper-switches">
           <label class="hjd-helper-switch">
-            <span>清爽去广告（隐藏博彩横幅与推广格）</span>
+            <span>🧹 清爽去广告（屏蔽博彩横幅与推广格）</span>
             <input type="checkbox" data-setting="adClean" ${settings.adClean ? 'checked' : ''} />
           </label>
           <label class="hjd-helper-switch">
-            <span>帖子页一键磁力链 / 网盘提取条</span>
+            <span>⚡ 去签到自动选心情并打开滑块弹窗</span>
+            <input type="checkbox" data-setting="autoOpenCaptcha" ${settings.autoOpenCaptcha ? 'checked' : ''} />
+          </label>
+          <label class="hjd-helper-switch">
+            <span>🧲 帖子页一键磁力链 / 网盘提取条</span>
             <input type="checkbox" data-setting="magnetBar" ${settings.magnetBar ? 'checked' : ''} />
           </label>
           <label class="hjd-helper-switch">
-            <span>付费附件防误扣二次确认</span>
+            <span>🛡 付费附件防误扣二次确认</span>
             <input type="checkbox" data-setting="payGuard" ${settings.payGuard ? 'checked' : ''} />
           </label>
-          <label class="hjd-helper-switch">
-            <span>每日签到红点提醒与预选心情</span>
-            <input type="checkbox" data-setting="signinRemind" ${settings.signinRemind ? 'checked' : ''} />
+          <label class="hjd-helper-switch" data-act="auto-comment-soon">
+            <span>💬 自动评论助手<span class="hjd-helper-beta-tag">开发中</span></span>
+            <input type="checkbox" />
           </label>
         </div>
         <div class="hjd-helper-panel-links">
@@ -1325,6 +1534,27 @@
         if (valEl) valEl.textContent = rice != null ? String(rice) : '获取失败';
       });
 
+      const bindRefreshQd = () => {
+        panel.querySelector('[data-act="refresh-qd"]')?.addEventListener('click', async () => {
+          const rowEl = panel.querySelector('#hjd-helper-qd-row');
+          if (rowEl) rowEl.innerHTML = '<span>签到状态：检测中...</span>';
+          const fresh = await checkSigninStatus(userState.uid, true);
+          Object.assign(signinState, fresh);
+          updateQdPill();
+          if (rowEl) {
+            rowEl.innerHTML = getSigninSummaryHtml();
+            bindRefreshQd();
+          }
+        });
+      };
+      bindRefreshQd();
+
+      panel.querySelector('[data-act="auto-comment-soon"] input')?.addEventListener('change', (e) => {
+        e.target.checked = false;
+        panel.classList.remove('open');
+        showAutoCommentComingSoonModal();
+      });
+
       panel.querySelectorAll('input[data-setting]').forEach((input) => {
         input.addEventListener('change', () => {
           const key = input.dataset.setting;
@@ -1334,7 +1564,7 @@
             applyAdClean(settings.adClean);
             showToast(settings.adClean ? '已开启清爽去广告' : '已恢复原站显示', 'ok');
           } else {
-            showToast('设置已保存，刷新页面后完全生效', 'ok');
+            showToast('设置已保存', 'ok');
           }
         });
       });
@@ -1353,6 +1583,16 @@
             }
           });
         }
+        // 打开面板时若签到状态未知，自动静默重检一次并更新展示
+        if (userState.isLoggedIn && signinState.status === 'unknown') {
+          checkSigninStatus(userState.uid, true).then((fresh) => {
+            Object.assign(signinState, fresh);
+            updateQdPill();
+            if (panel.classList.contains('open')) {
+              renderPanelContent();
+            }
+          });
+        }
       }
       panel.classList.toggle('open', willOpen);
     }
@@ -1363,6 +1603,12 @@
 
     GM_registerMenuCommand('🏠 打开 2048 永久回家导航（防失联）', () => {
       window.open(LINKS.homePortal('menu_home'), '_blank', 'noopener,noreferrer');
+    });
+    GM_registerMenuCommand('⚡ 一键前往每日签到（自动选心情拉起滑块）', () => {
+      window.location.href = forumUrl('hack.php?H_name=qiandao') + '#hjd-auto-checkin';
+    });
+    GM_registerMenuCommand('💬 自动评论助手（开发中）', () => {
+      showAutoCommentComingSoonModal();
     });
     GM_registerMenuCommand('📖 查看 2048 威望/米粒获取攻略', () => {
       window.open(LINKS.freeGuide('menu_guide'), '_blank', 'noopener,noreferrer');
@@ -1390,35 +1636,30 @@
   }
 
   // ============================================================
-  // 10. 启动入口
+  // 11. 启动入口
   // ============================================================
   async function bootstrap() {
     const settings = loadSettings();
     const userState = readInlineUserState();
 
-    // 优先应用去广告，减少闪烁
     markAdNodesOnce();
     applyAdClean(settings.adClean);
 
-    // 预先读本地缓存的米粒
     const cachedRice = getCachedRice(userState.uid);
     if (cachedRice) {
       userState.rice = cachedRice.rice;
     }
 
-    // 注册扩展菜单
     registerMenus(userState, settings);
 
-    // 同步执行页面级增强
-    enhanceQiandaoPage(userState);
+    enhanceQiandaoPage(userState, settings);
     renderMagnetBar(settings);
     enhanceSearchNotice(userState);
+    mountAutoCommentPlaceholderOnThread();
 
-    // 异步执行签到状态与付费区余额核对
-    const signinPromise =
-      userState.isLoggedIn && settings.signinRemind
-        ? checkSigninStatus(userState.uid)
-        : Promise.resolve({ status: 'unknown' });
+    const signinPromise = userState.isLoggedIn
+      ? checkSigninStatus(userState.uid)
+      : Promise.resolve({ status: 'unknown', totalDays: '', lastTime: '' });
 
     const [signinState] = await Promise.all([
       signinPromise,
