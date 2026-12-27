@@ -2,8 +2,8 @@
 // @name         🚀 2048核基地超级助手（hjd2048）｜自动签到·自动评论·清爽去广告·磁力提取·防误扣
 // @name:en      🚀 2048 Forum Super Helper (hjd2048) | Auto Check-in, AdBlock, Magnet & Pay Guard
 // @namespace    https://github.com/Loopws/2048-forum-helper
-// @version      1.1.1
-// @description  ✨ 专为 2048核基地（hjd2048 / 人人为我论坛）打造的轻量全能脚本，兼容主站与各类随机镜像域名：①⚡自动签到助手（未签提醒+自动选心情一键唤起滑块）②🧹强力去广告（屏蔽博彩横幅与推广格）③🧲特征全码/rmdown 一键复制磁力链 ④🛡付费帖/附件余额核对与防误扣确认 ⑤📊实时威望/金币/侠客升级进度 ⑥💬自动评论助手（开发中）⑦🏠永久防失联导航。
+// @version      1.1.2
+// @description  ✨ 专为 2048核基地（hjd2048 / 人人为我论坛）打造的轻量全能脚本，兼容主站与各类随机镜像域名：①⚡自动签到助手（未签提醒+自动选心情一键唤起滑块）②🧹强力去广告（屏蔽横幅广告与推广导航）③🧲特征全码/rmdown 一键复制磁力链 ④🛡付费帖/附件余额核对与防误扣确认 ⑤📊实时威望/金币/侠客升级进度 ⑥💬自动评论助手（开发中）⑦🏠永久防失联导航。
 // @description:en ✨ All-in-one lightweight helper for 2048 Forum (hjd2048): auto check-in helper (pre-select mood & open captcha), strong ad-cleaner, one-click magnet copy, paid attachment guard, level progress, auto-comment (coming soon), and anti-lost portal.
 // @author       Loopws
 // @license      MIT
@@ -39,7 +39,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.1.1';
+  const SCRIPT_VERSION = '1.1.2';
   const PAGE_WINDOW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
   const STORAGE_KEYS = {
@@ -574,9 +574,10 @@
     }
 
     .hjd-helper-qd-tip {
-      margin: 8px auto 10px;
+      clear: both;
+      display: block;
+      margin: 0;
       padding: 9px 12px;
-      max-width: 560px;
       background: #eef7fe;
       border: 1px solid #b5d6f0;
       border-radius: 6px;
@@ -584,6 +585,7 @@
       color: #154e78;
       text-align: left;
       line-height: 1.55;
+      box-sizing: border-box;
     }
     .hjd-helper-qd-highlight {
       box-shadow: 0 0 0 3px rgba(27, 114, 175, 0.35) !important;
@@ -899,7 +901,17 @@
             '<strong>⚡ 自动签到助手：</strong>已为你自动勾选「开心」心情并准备就绪，只需<strong>手动滑动一下滑块</strong>即可完成签到！（签到前需先在 <a href="' +
             escapeHtml(forumUrl('thread.php?fid=57')) +
             '" style="color:#15598a;text-decoration:underline;font-weight:600;">聚友客栈</a> 正常回复 1 帖）';
-          btn.parentElement?.appendChild(tip);
+          const table = form.querySelector('table');
+          if (table) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.style.cssText = 'padding: 6px 12px 12px; border: none; background: transparent;';
+            td.appendChild(tip);
+            tr.appendChild(td);
+            (table.tBodies[0] || table).appendChild(tr);
+          } else {
+            form.appendChild(tip);
+          }
         }
       }
     }
@@ -1021,7 +1033,9 @@
     document.querySelectorAll('.new_topbar_right li a').forEach((a) => {
       const txt = (a.textContent || '').trim();
       const href = a.getAttribute('href') || '';
-      if (/一键脱衣|ai2048\.cc|赌场|棋牌|娱乐城/i.test(txt + ' ' + href)) {
+      const isUtility = /地址发布|发布页|发布器|APP|下载/i.test(txt);
+      const isExternal = /^https?:\/\//i.test(href) && !href.startsWith(location.origin);
+      if (isExternal && !isUtility) {
         (a.closest('li') || a).classList.add('hjd-helper-ad-hidden');
       }
     });
@@ -1516,7 +1530,7 @@
         }
         <div class="hjd-helper-switches">
           <label class="hjd-helper-switch">
-            <span>🧹 清爽去广告（屏蔽博彩横幅与推广格）</span>
+            <span>🧹 清爽去广告（屏蔽横幅广告与推广导航）</span>
             <input type="checkbox" data-setting="adClean" ${settings.adClean ? 'checked' : ''} />
           </label>
           <label class="hjd-helper-switch">
