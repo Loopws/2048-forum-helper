@@ -2,7 +2,7 @@
 // @name         🚀 2048核基地超级助手（hjd2048）｜自动签到·自动评论·清爽去广告·磁力提取·防误扣
 // @name:en      🚀 2048 Forum Super Helper (hjd2048) | Auto Check-in, AdBlock, Magnet & Pay Guard
 // @namespace    https://github.com/Loopws/2048-forum-helper
-// @version      1.1.2
+// @version      1.2.0
 // @description  ✨ 专为 2048核基地（hjd2048 / 人人为我论坛）打造的轻量全能脚本，兼容主站与各类随机镜像域名：①⚡自动签到助手（未签提醒+自动选心情一键唤起滑块）②🧹强力去广告（屏蔽横幅广告与推广导航）③🧲特征全码/rmdown 一键复制磁力链 ④🛡付费帖/附件余额核对与防误扣确认 ⑤📊实时威望/金币/侠客升级进度 ⑥💬自动评论助手（开发中）⑦🏠永久防失联导航。
 // @description:en ✨ All-in-one lightweight helper for 2048 Forum (hjd2048): auto check-in helper (pre-select mood & open captcha), strong ad-cleaner, one-click magnet copy, paid attachment guard, level progress, auto-comment (coming soon), and anti-lost portal.
 // @author       Loopws
@@ -31,7 +31,9 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
 // @grant        GM_addStyle
+// @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
+// @connect      raw.githubusercontent.com
 // @run-at       document-end
 // @homepageURL  https://github.com/Loopws/2048-forum-helper
 // @supportURL   https://github.com/Loopws/2048-forum-helper/issues
@@ -40,14 +42,20 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.1.2';
+  const SCRIPT_VERSION = '1.2.0';
   const PAGE_WINDOW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+
+  const UPDATE_META_URL =
+    'https://raw.githubusercontent.com/Loopws/2048-forum-helper/main/2048-forum-helper.user.js';
+  const UPDATE_PAGE_URL = 'https://sleazyfork.org/zh-CN/scripts/613211';
+  const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
   const STORAGE_KEYS = {
     SETTINGS: 'hjd_helper_settings_v1',
     SIGNIN_CACHE: 'hjd_helper_signin_v3',
     RICE_CACHE: 'hjd_helper_rice_v1',
     LAST_HOST: 'hjd_helper_last_host_v1',
+    UPDATE_CACHE: 'hjd_helper_update_v1',
   };
 
   const DEFAULT_SETTINGS = {
@@ -1392,12 +1400,124 @@
   }
 
   // ============================================================
-  // 10. 顶栏轻胶囊 + 设置/资产面板 + 油猴菜单
+  // 10. 自动版本检测（仅比对 @version 字符串，不加载远程代码）与更新页
   // ============================================================
-  function mountTopbarAndPanel(userState, settings, signinState) {
+  function compareSemver(remote, local) {
+    const r = String(remote || '').split('.').map((n) => parseInt(n, 10) || 0);
+    const l = String(local || '').split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(r.length, l.length);
+    for (let i = 0; i < len; i++) {
+      const rv = r[i] || 0;
+      const lv = l[i] || 0;
+      if (rv > lv) return 1;
+      if (rv < lv) return -1;
+    }
+    return 0;
+  }
+
+  function getCachedUpdateInfo() {
+    try {
+      const cache = GM_getValue(STORAGE_KEYS.UPDATE_CACHE, null);
+      if (cache && typeof cache === 'object' && cache.ts) {
+        return cache;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function fetchRemoteVersion() {
+    return new Promise((resolve) => {
+      const extract = (text) => {
+        const head = String(text || '').slice(0, 1500);
+        const m = head.match(/^\s*\/\/\s*@version\s+([0-9]+(?:\.[0-9]+)*)/m);
+        return m ? m[1] : null;
+      };
+
+      if (typeof GM_xmlhttpRequest === 'function') {
+        try {
+          GM_xmlhttpRequest({
+            method: 'GET',
+            url: `${UPDATE_META_URL}?t=${Date.now()}`,
+            timeout: 8000,
+            onload: (res) => {
+              if (res.status >= 200 && res.status < 300) {
+                resolve(extract(res.responseText));
+              } else {
+                resolve(null);
+              }
+            },
+            onerror: () => resolve(null),
+            ontimeout: () => resolve(null),
+          });
+          return;
+        } catch (_) {}
+      }
+      resolve(null);
+    });
+  }
+
+  async function checkScriptUpdate(force = false) {
+    const cached = getCachedUpdateInfo();
+    if (!force && cached && Date.now() - cached.ts < UPDATE_CHECK_INTERVAL_MS) {
+      const hasUpdate = !!cached.remoteVersion && compareSemver(cached.remoteVersion, SCRIPT_VERSION) > 0;
+      return { checked: true, remoteVersion: cached.remoteVersion || SCRIPT_VERSION, hasUpdate };
+    }
+
+    const remoteVersion = await fetchRemoteVersion();
+    if (!remoteVersion) {
+      return { checked: false, remoteVersion: cached?.remoteVersion || null, hasUpdate: false };
+    }
+
+    const record = { remoteVersion, ts: Date.now() };
+    try {
+      GM_setValue(STORAGE_KEYS.UPDATE_CACHE, record);
+    } catch (_) {}
+
+    return {
+      checked: true,
+      remoteVersion,
+      hasUpdate: compareSemver(remoteVersion, SCRIPT_VERSION) > 0,
+    };
+  }
+
+  function openUpdatePage() {
+    window.open(UPDATE_PAGE_URL, '_blank', 'noopener,noreferrer');
+  }
+
+  function showUpdateModal(remoteVersion) {
+    document.querySelector('.hjd-helper-modal-mask')?.remove();
+    const mask = document.createElement('div');
+    mask.className = 'hjd-helper-modal-mask';
+
+    const modal = document.createElement('div');
+    modal.className = 'hjd-helper-modal';
+    modal.innerHTML = `
+      <h4>🆕 发现新版本 v${escapeHtml(remoteVersion)}</h4>
+      <p style="margin:0 0 8px;">当前已安装版本：<strong>v${escapeHtml(SCRIPT_VERSION)}</strong> → 最新可用版本：<strong style="color:#19743b;">v${escapeHtml(remoteVersion)}</strong></p>
+      <p style="margin:0;font-size:12px;color:#526a80;">你可以前往 Sleazy Fork 主页查看更新日志并一键升级，或直接通过 GitHub Raw 链接唤起油猴更新窗口。</p>
+      <div class="hjd-helper-modal-actions">
+        <button type="button" class="hjd-helper-btn hjd-helper-btn-ghost" data-act="close">稍后</button>
+        <a class="hjd-helper-btn hjd-helper-btn-ghost" href="${escapeHtml(UPDATE_META_URL)}" target="_blank" rel="noopener noreferrer">GitHub 直链更新</a>
+        <a class="hjd-helper-btn" href="${escapeHtml(UPDATE_PAGE_URL)}" target="_blank" rel="noopener noreferrer">打开 Sleazy Fork 更新页</a>
+      </div>
+    `;
+
+    mask.appendChild(modal);
+    mask.addEventListener('click', (e) => {
+      if (e.target === mask || e.target.closest('[data-act="close"]')) {
+        mask.remove();
+      }
+    });
+    document.body.appendChild(mask);
+  }
+
+  // ============================================================
+  // 11. 顶栏轻胶囊 + 设置/资产面板 + 油猴菜单
+  // ============================================================
+  function mountTopbarAndPanel(userState, settings, signinState, updateState) {
     const topbarLeft = document.querySelector('.new_topbar_left');
-    if (!topbarLeft || !settings.topbarBadge) return;
-    if (topbarLeft.querySelector('.hjd-helper-pill-group')) return;
+    if (!topbarLeft || !settings.topbarBadge) return { refreshUpdateUi: () => {} };
+    if (topbarLeft.querySelector('.hjd-helper-pill-group')) return { refreshUpdateUi: () => {} };
 
     const checkinAutoUrl = forumUrl('hack.php?H_name=qiandao') + '#hjd-auto-checkin';
 
@@ -1454,6 +1574,22 @@
     homePill.title = '打开 2048 永久回家导航页（域名变更不失联）';
     group.appendChild(homePill);
 
+    // 发现新版本时才显示的顶栏更新胶囊（平时隐藏不占空间）
+    const updatePill = document.createElement('button');
+    updatePill.type = 'button';
+    updatePill.id = 'hjd-helper-update-pill';
+    updatePill.className = 'hjd-helper-pill hjd-helper-pill-warn';
+    updatePill.style.display = 'none';
+    updatePill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (updateState.remoteVersion && updateState.hasUpdate) {
+        showUpdateModal(updateState.remoteVersion);
+      } else {
+        openUpdatePage();
+      }
+    });
+    group.appendChild(updatePill);
+
     const gearPill = document.createElement('button');
     gearPill.type = 'button';
     gearPill.className = 'hjd-helper-pill';
@@ -1476,6 +1612,34 @@
       panel.classList.remove('open');
     });
 
+    function refreshUpdateUi() {
+      if (updateState.hasUpdate && updateState.remoteVersion) {
+        updatePill.style.display = 'inline-flex';
+        updatePill.textContent = `🆕 v${updateState.remoteVersion}`;
+        updatePill.title = `发现新版本 v${updateState.remoteVersion}，点击打开更新页`;
+      } else {
+        updatePill.style.display = 'none';
+      }
+      if (panel.classList.contains('open')) {
+        renderPanelContent();
+      }
+    }
+
+    async function runManualUpdateCheck() {
+      showToast('正在检查新版本...', 'info', 1500);
+      const res = await checkScriptUpdate(true);
+      Object.assign(updateState, res);
+      refreshUpdateUi();
+      if (!res.checked) {
+        showToast('版本检查失败，正在为你打开更新页...', 'warn', 2600);
+        openUpdatePage();
+      } else if (res.hasUpdate) {
+        showUpdateModal(res.remoteVersion);
+      } else {
+        showToast(`当前已是最新版本 v${SCRIPT_VERSION}`, 'ok');
+      }
+    }
+
     function getSigninSummaryHtml() {
       if (signinState.status === 'signed') {
         const extra = signinState.totalDays ? `（累计 ${escapeHtml(signinState.totalDays)} 天）` : '';
@@ -1493,10 +1657,17 @@
     function renderPanelContent() {
       const prog = getLevelProgress(userState.prestige);
       const riceText = userState.rice != null ? String(userState.rice) : '点击查';
+      const updateBadgeHtml =
+        updateState.hasUpdate && updateState.remoteVersion
+          ? `<button type="button" class="hjd-helper-pill hjd-helper-pill-warn" style="padding:0 6px;font-size:11px;" data-act="open-update">🆕 v${escapeHtml(updateState.remoteVersion)} 去更新</button>`
+          : `<button type="button" class="hjd-helper-mini-link" data-act="check-update" title="立即检查脚本新版本">检查更新</button>`;
 
       panel.innerHTML = `
         <div class="hjd-helper-panel-hd">
-          <span>🚀 2048 超级助手 v${SCRIPT_VERSION}</span>
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            <span>🚀 2048 超级助手 v${SCRIPT_VERSION}</span>
+            ${updateBadgeHtml}
+          </span>
           <button type="button" class="hjd-helper-close-btn" data-act="close" title="关闭">×</button>
         </div>
         ${
@@ -1555,11 +1726,21 @@
           <a class="hjd-helper-link-chip" href="${escapeHtml(LINKS.homePortal('panel_home'))}" target="_blank" rel="noopener noreferrer">🏠 永久回家导航</a>
           <a class="hjd-helper-link-chip" href="${escapeHtml(LINKS.freeGuide('panel_guide'))}" target="_blank" rel="noopener noreferrer">📖 威望/米粒攻略</a>
           <a class="hjd-helper-link-chip" href="${escapeHtml(LINKS.shopHome('panel_shop'))}" target="_blank" rel="noopener noreferrer">⚡ 账号与金币参考</a>
+          <a class="hjd-helper-link-chip" href="${escapeHtml(UPDATE_PAGE_URL)}" target="_blank" rel="noopener noreferrer">⬆ 打开更新页</a>
         </div>
       `;
 
       panel.querySelector('[data-act="close"]')?.addEventListener('click', () => {
         panel.classList.remove('open');
+      });
+
+      panel.querySelector('[data-act="open-update"]')?.addEventListener('click', () => {
+        panel.classList.remove('open');
+        showUpdateModal(updateState.remoteVersion);
+      });
+
+      panel.querySelector('[data-act="check-update"]')?.addEventListener('click', () => {
+        runManualUpdateCheck();
       });
 
       panel.querySelector('[data-act="load-rice"]')?.addEventListener('click', async () => {
@@ -1619,7 +1800,6 @@
             }
           });
         }
-        // 打开面板时若签到状态未知，自动静默重检一次并更新展示
         if (userState.isLoggedIn && signinState.status === 'unknown') {
           checkSigninStatus(userState.uid, true).then((fresh) => {
             Object.assign(signinState, fresh);
@@ -1632,9 +1812,12 @@
       }
       panel.classList.toggle('open', willOpen);
     }
+
+    refreshUpdateUi();
+    return { refreshUpdateUi, runManualUpdateCheck };
   }
 
-  function registerMenus(userState, settings) {
+  function registerMenus(userState, settings, onManualCheckUpdate) {
     if (typeof GM_registerMenuCommand !== 'function') return;
 
     GM_registerMenuCommand('🏠 打开 2048 永久回家导航（防失联）', () => {
@@ -1660,6 +1843,12 @@
       saveSettings(settings);
       showToast(settings.payGuard ? '已开启付费附件防误扣' : '已关闭付费附件防误扣', 'ok');
     });
+    GM_registerMenuCommand('⬆ 检查脚本更新', () => {
+      onManualCheckUpdate();
+    });
+    GM_registerMenuCommand('🌐 打开脚本更新页（Sleazy Fork）', () => {
+      openUpdatePage();
+    });
     if (userState.isLoggedIn) {
       GM_registerMenuCommand('🔄 刷新签到与米粒缓存', async () => {
         await Promise.all([
@@ -1672,7 +1861,7 @@
   }
 
   // ============================================================
-  // 11. 启动入口
+  // 12. 启动入口
   // ============================================================
   async function bootstrap() {
     const settings = loadSettings();
@@ -1686,7 +1875,26 @@
       userState.rice = cachedRice.rice;
     }
 
-    registerMenus(userState, settings);
+    const updateState = { checked: false, remoteVersion: null, hasUpdate: false };
+    let uiHandle = { refreshUpdateUi: () => {}, runManualUpdateCheck: null };
+
+    const manualUpdateHandler = async () => {
+      if (uiHandle.runManualUpdateCheck) {
+        await uiHandle.runManualUpdateCheck();
+        return;
+      }
+      const res = await checkScriptUpdate(true);
+      Object.assign(updateState, res);
+      if (!res.checked) {
+        openUpdatePage();
+      } else if (res.hasUpdate) {
+        showUpdateModal(res.remoteVersion);
+      } else {
+        showToast(`当前已是最新版本 v${SCRIPT_VERSION}`, 'ok');
+      }
+    };
+
+    registerMenus(userState, settings, manualUpdateHandler);
 
     enhanceQiandaoPage(userState, settings);
     renderMagnetBar(settings);
@@ -1702,7 +1910,13 @@
       enhancePaidAreas(userState, settings),
     ]);
 
-    mountTopbarAndPanel(userState, settings, signinState);
+    uiHandle = mountTopbarAndPanel(userState, settings, signinState, updateState);
+
+    // 后台非阻塞静默查版本（24 小时最多 1 次）
+    checkScriptUpdate(false).then((res) => {
+      Object.assign(updateState, res);
+      uiHandle.refreshUpdateUi();
+    });
   }
 
   bootstrap();
