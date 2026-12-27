@@ -36,8 +36,8 @@
 
 ### 方式二：脚本平台安装
 
-- **Sleazy Fork**：搜索 `2048核基地超级助手` 或浏览 `hjd2048.com` / `2048.cc` 站点脚本列表
-- **OpenUserJS**：搜索 `2048-forum-helper`
+- **Sleazy Fork**：[🚀 2048核基地超级助手（Sleazy Fork 主站安装）](https://sleazyfork.org/zh-CN/scripts/613211)
+- **OpenUserJS**：[2048核基地超级助手（OpenUserJS 安装）](https://openuserjs.org/scripts/2048vip/%F0%9F%9A%80_2048%E6%A0%B8%E5%9F%BA%E5%9C%B0%E8%B6%85%E7%BA%A7%E5%8A%A9%E6%89%8B%EF%BC%88hjd2048%EF%BC%89%EF%BD%9C%E8%87%AA%E5%8A%A8%E7%AD%BE%E5%88%B0%C2%B7%E8%87%AA%E5%8A%A8%E8%AF%84%E8%AE%BA%C2%B7%E6%B8%85%E7%88%BD%E5%8E%BB%E5%B9%BF%E5%91%8A%C2%B7%E7%A3%81%E5%8A%9B%E6%8F%90%E5%8F%96%C2%B7%E9%98%B2%E8%AF%AF%E6%89%A3)
 
 ---
 
