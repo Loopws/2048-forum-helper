@@ -2,7 +2,7 @@
 // @name         🚀 2048核基地超级助手（hjd2048）｜自动签到·自动评论·清爽去广告·磁力提取·防误扣
 // @name:en      🚀 2048 Forum Super Helper (hjd2048) | Auto Check-in, AdBlock, Magnet & Pay Guard
 // @namespace    https://github.com/Loopws/2048-forum-helper
-// @version      1.1.0
+// @version      1.1.1
 // @description  ✨ 专为 2048核基地（hjd2048 / 人人为我论坛）打造的轻量全能脚本，兼容主站与各类随机镜像域名：①⚡自动签到助手（未签提醒+自动选心情一键唤起滑块）②🧹强力去广告（屏蔽博彩横幅与推广格）③🧲特征全码/rmdown 一键复制磁力链 ④🛡付费帖/附件余额核对与防误扣确认 ⑤📊实时威望/金币/侠客升级进度 ⑥💬自动评论助手（开发中）⑦🏠永久防失联导航。
 // @description:en ✨ All-in-one lightweight helper for 2048 Forum (hjd2048): auto check-in helper (pre-select mood & open captcha), strong ad-cleaner, one-click magnet copy, paid attachment guard, level progress, auto-comment (coming soon), and anti-lost portal.
 // @author       Loopws
@@ -39,12 +39,12 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.1.0';
+  const SCRIPT_VERSION = '1.1.1';
   const PAGE_WINDOW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
   const STORAGE_KEYS = {
     SETTINGS: 'hjd_helper_settings_v1',
-    SIGNIN_CACHE: 'hjd_helper_signin_v2',
+    SIGNIN_CACHE: 'hjd_helper_signin_v3',
     RICE_CACHE: 'hjd_helper_rice_v1',
     LAST_HOST: 'hjd_helper_last_host_v1',
   };
@@ -752,24 +752,45 @@
   function parseSigninHtml(html) {
     try {
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const panelTd = [...doc.querySelectorAll('td.tac, td')].find((td) =>
-        /累计已签到|上次签到|今天未签到|今天已签到/.test(td.textContent || '') &&
-        !/签到月天数排行榜/.test(td.textContent || '')
-      );
-      const panelText = (panelTd ? panelTd.textContent : (doc.body?.textContent || '').split('签到月天数排行榜')[0] || '')
-        .replace(/\s+/g, ' ')
-        .trim();
 
-      const totalDays = (panelText.match(/累计已签到\s*[:：]?\s*(\d+)\s*天/) || [])[1] || '';
-      const lastTime = (panelText.match(/上次签到(?:时间)?\s*[:：]?\s*(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)/) || [])[1] || '';
+      // 优先精准定位「签到服务台」标题行紧邻的下一个 <tr>，彻底隔离下方的「签到月天数排行榜」
+      let serviceText = '';
+      for (const tr of doc.querySelectorAll('tr')) {
+        const headerText = (tr.textContent || '').replace(/\s+/g, ' ').trim();
+        if (headerText === '签到服务台' || (/^签到服务台\b/.test(headerText) && headerText.length <= 20)) {
+          const nextTr = tr.nextElementSibling;
+          if (nextTr) {
+            serviceText = (nextTr.textContent || '').replace(/\s+/g, ' ').trim();
+            break;
+          }
+        }
+      }
 
-      if (/今天未签到|今日未签到|您今天还没有签到/.test(panelText)) {
+      // 兜底：若页面是签到提交后的纯提示页（无「签到服务台」表头），移除排行榜表格后再读提示文案
+      if (!serviceText) {
+        const clone = doc.body ? doc.body.cloneNode(true) : null;
+        if (clone) {
+          clone.querySelectorAll('script, style').forEach((el) => el.remove());
+          // 移除所有排行榜数据行（含“总天数 / 月天数 / 签到月天数排行榜”的表）
+          clone.querySelectorAll('table').forEach((tbl) => {
+            if (/签到月天数排行榜|签到总天数排行榜/.test(tbl.textContent || '')) {
+              tbl.remove();
+            }
+          });
+          serviceText = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+      }
+
+      const totalDays = (serviceText.match(/累计已签到\s*[:：]?\s*(\d+)\s*天/) || [])[1] || '';
+      const lastTime =
+        (serviceText.match(/上次签到(?:时间)?\s*[:：]?\s*(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)/) || [])[1] || '';
+
+      if (/从未签到过|从未签到|今天未签到|今日未签到|您今天还没有签到/.test(serviceText)) {
         return { status: 'unsigned', totalDays, lastTime };
       }
-      if (/今天已签到|今日已签到|已经签到|签到成功|恭喜您签到/.test(panelText)) {
+      if (/今天已签到|今日已签到|已经签到|签到成功|恭喜您签到/.test(serviceText)) {
         return { status: 'signed', totalDays, lastTime };
       }
-      // 兜底：若存在签到心情单选表单且无已签文案，视为今日未签到
       if (doc.querySelector('form[name="form2"] input[name="qdxq"], form[name="form_mobile"] input[name="qdxq"]')) {
         return { status: 'unsigned', totalDays, lastTime };
       }
